@@ -1,7 +1,7 @@
 [project]
 name = "privat24-business-mcp-server"
-version = "0.4.1"
-description = "Local read-only Privat24 Business MCP adapter"
+version = "0.5.0"
+description = "Local read-only bank adapter with opt-in report upload"
 requires-python = ">=3.12"
 dependencies = ["mcp==1.29.0", "lxml==6.1.1"]
 
@@ -10,4 +10,4 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["server", "bank_client", "tax_engine", "declaration_engine", "draft_store"]
+py-modules = ["server", "bank_client", "tax_engine", "declaration_engine", "draft_store", "report_upload", "report_client"]

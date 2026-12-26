@@ -281,7 +281,10 @@ class DraftStore:
         return {"bundle_id": bundle_id, "path": str(dest), "file_count": len(outputs),
                 "xsd_valid": True, "manual_review_required": True, "submitted": False}
 
-    def validate(self, bundle_id):
+    def validated_documents(self, bundle_id):
+        """Recheck and return the exact validated bytes (never expose via MCP).
+        Upload code must consume these bytes, not reread XML after validation.
+        """
         folder = self._item(bundle_id)
         manifest = json_read(folder / "bundle.json")
         draft = json_read(self._item(manifest["draft_id"]) / "worksheet.json")
@@ -290,12 +293,18 @@ class DraftStore:
         spec = json_read(templates / "manifest.json")
         if set(spec) != set(values) or len(manifest["files"]) != len(values):
             raise ValueError("Bundle does not match the required forms.")
+        documents = {}
+        taxpayer = None
         for form, fields in values.items():
             name = spec[form]["filename"]
             if not isinstance(name, str) or not re.fullmatch(r"[0-9]+" + form + r"[0-9]+\.[Xx][Mm][Ll]", name) or name not in manifest["files"]:
                 raise ValueError("Invalid bundle filename.")
-            root = parse_xml(read_file(folder / name))
-            check_header(root, form, draft["period_end"])
+            raw = read_file(folder / name)
+            root = parse_xml(raw)
+            tin = check_header(root, form, draft["period_end"])
+            if taxpayer is not None and tin != taxpayer:
+                raise ValueError("Main form and appendix taxpayer mismatch.")
+            taxpayer = tin
             # Rebuild expected document; any modification to fields/header/links
             # requires a new export and review, even if still XSD-valid.
             expected = parse_xml(read_file(templates / name))
@@ -303,5 +312,10 @@ class DraftStore:
             if etree.tostring(root, method="c14n") != etree.tostring(expected, method="c14n"):
                 raise ValueError("Bundle differs from the reviewed template and worksheet.")
             validate_xml(root, templates, form)
+            documents[name] = raw
+        return documents
+
+    def validate(self, bundle_id):
+        self.validated_documents(bundle_id)
         return {"xsd_valid": True, "matches_worksheet_and_template": True,
                 "manual_review_required": True, "submitted": False}

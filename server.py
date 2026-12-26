@@ -13,6 +13,7 @@ from bank_client import request_spec, ClientError, TOKEN_ENV
 import tax_engine
 import declaration_engine
 from draft_store import DraftStore
+from report_upload import ReportUploader, require_no_tokens
 
 ROOT = Path(__file__).resolve().parent
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -32,8 +33,7 @@ class Bridge:
         self.last_end = 0.0
 
     def call(self, op, **kwargs):
-        if TOKEN_ENV in os.environ:
-            raise RuntimeError("Refusing to run MCP with bank token in environment.")
+        require_no_tokens()
         payload = {"op": op, **kwargs}
         request_spec(payload)  # Validate again before launching trusted client.
         # Minimal environment. No arbitrary proxy, Python or TLS overrides.
@@ -65,8 +65,9 @@ class Bridge:
         raise RuntimeError("Read request failed. Check client setup, dates, bank permissions or API availability.")
 
 
-def build_server(bridge: Bridge, draft_root: Path = ROOT / "exports"):
-    mcp = FastMCP("Privat24 Business Read Only", log_level="WARNING", debug=False)
+def build_server(bridge: Bridge, draft_root: Path = ROOT / "exports",
+                 report_uploader: ReportUploader | None = None):
+    mcp = FastMCP("Privat24 Business Read Only" if report_uploader is None else "Privat24 Business + Opt-in Report Upload", log_level="WARNING", debug=False)
 
     @mcp.tool(annotations=READ_ONLY)
     def get_statement_settings() -> dict:
@@ -225,19 +226,43 @@ def build_server(bridge: Bridge, draft_root: Path = ROOT / "exports"):
         """
         return store.validate(bundle_id)
 
+    if report_uploader is not None:
+        upload_write = ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                       idempotentHint=False, openWorldHint=True)
+
+        @mcp.tool(annotations=local_read)
+        def prepare_declaration_upload(bundle_id: str) -> dict:
+            """Preview a validated XML bundle for upload. No bank call.
+            User must approve the exact digest in a local interactive terminal
+            with report_upload.py; never approve on behalf of the user.
+            """
+            return report_uploader.preview(store, bundle_id)
+
+        @mcp.tool(annotations=upload_write)
+        def upload_declaration_draft(bundle_id: str) -> dict:
+            """One-shot bank write: import an unsigned validated closed-period XML
+            bundle into Privat24 electronic reporting via the isolated reports key.
+            Requires local human approval of exact bytes, expires after 15 min.
+            No overwrite, signing, sending to DPS or payments. Bank status must
+            be manually checked; NEVER retry automatically even after an error.
+            """
+            return report_uploader.upload(store, bundle_id)
+
     return mcp
 
 
 def main():
-    if TOKEN_ENV in os.environ:
-        raise SystemExit("Start MCP without the bank token.")
+    require_no_tokens()
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-token", required=True, type=Path)
     parser.add_argument("--draft-dir", type=Path, default=ROOT / "exports")
+    parser.add_argument("--enable-report-upload", action="store_true",
+                        help="Opt in to separate, human-approved report import tools")
     args = parser.parse_args()
     if not args.draft_dir.is_absolute():
         parser.error("--draft-dir must be absolute")
-    build_server(Bridge(args.agent_token), args.draft_dir).run(transport="stdio")
+    uploader = ReportUploader(args.agent_token) if args.enable_report_upload else None
+    build_server(Bridge(args.agent_token), args.draft_dir, uploader).run(transport="stdio")
 
 
 if __name__ == "__main__":

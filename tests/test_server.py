@@ -87,6 +87,24 @@ class BridgeTests(unittest.TestCase):
                     self.assertTrue(bad.isError)
         asyncio.run(run())
 
+    def test_opt_in_report_tool_discovery_no_network(self):
+        async def run():
+            params = StdioServerParameters(command=sys.executable,
+                        args=[str(ROOT / "server.py"), "--agent-token", str(self.helper),
+                              "--draft-dir", str(Path(self.tmp.name) / "exports"),
+                              "--enable-report-upload"])
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    tools = {t.name: t for t in (await session.list_tools()).tools}
+                    self.assertEqual(len(tools), 17)
+                    self.assertTrue(tools["prepare_declaration_upload"].annotations.readOnlyHint)
+                    self.assertFalse(tools["upload_declaration_draft"].annotations.readOnlyHint)
+                    self.assertTrue(tools["upload_declaration_draft"].annotations.openWorldHint)
+                    result = await session.call_tool("upload_declaration_draft", {"bundle_id": "bad"})
+                    self.assertTrue(result.isError)
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
