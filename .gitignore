@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.env*
+*.log
+.DS_Store
+agent-token
+*.pem
+*.key
+*.p12
+*.pfx
+exports/
