@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from bank_client import request_spec, ClientError, TOKEN_ENV
 import tax_engine
+import declaration_engine
 
 ROOT = Path(__file__).resolve().parent
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -159,6 +160,36 @@ def build_server(bridge: Bridge):
         the remainder goes to FOP. The input salary net must be verified by user.
         Not a tax return; no actual income or employer ESV inferred from this forecast."""
         return tax_engine.estimate_compensation_split(total_rate_usd, payroll_net_usd)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def get_declaration_schema_2026() -> dict:
+        """Official form identifiers and line mapping for an ordinary 2026 group-3 return."""
+        return declaration_engine.schema()
+
+    @mcp.tool(annotations=READ_ONLY)
+    def prepare_fop_declaration_2026(effective_date: str, period: str, confirmed: list[dict],
+                                     coverage_confirmed: bool = False, regime_confirmed: bool = False,
+                                     ordinary_case_confirmed: bool = False,
+                                     first_submission_confirmed: bool = False,
+                                     previous_status: str = "unknown", previous_evidence: str | None = None,
+                                     previous_row12: str | None = None, previous_row23: str | None = None,
+                                     registration_date: str | None = None,
+                                     esv_months: dict[str, dict] | None = None, max_pages: int = 20) -> dict:
+        """Read final bank statements and produce a non-submittable F0103309 worksheet.
+        period: q1, half_year, nine_months, year; effective_date confirmed via DПС.
+        confirmed: reviewed operation IDs/categories/evidence from review_fop_transactions.
+        Confirm coverage, regime, absence of special cases/MПЗ and first submission with user.
+        previous_status: unknown, required_missing, accepted, not_required, not_applicable
+        (first period only). For accepted/not_required require evidence and actual earlier
+        cumulative line 12/23 (or verified zero when none); never use payments instead.
+        Annual ESV requires actual registration date and month objects with status, evidence,
+        employer_paid_uah when employer_paid_minimum. Do not infer exemption from payroll advance.
+        Unknown inputs generate blockers, unfinished periods only preview. No XML or filing.
+        """
+        return declaration_engine.prepare(
+            bridge, effective_date, period, confirmed, coverage_confirmed, regime_confirmed,
+            ordinary_case_confirmed, first_submission_confirmed, previous_status, previous_evidence,
+            previous_row12, previous_row23, registration_date, esv_months, max_pages)
 
     return mcp
 

@@ -20,7 +20,7 @@ assert os.path.isabs(sys.argv[3])
 assert 'PRIVAT24_BUSINESS_TOKEN' not in os.environ
 data = json.load(sys.stdin)
 if data['op'] == 'settings':
-    result = {'settings': {'phase': 'WRK'}}
+    result = {'settings': {'phase': 'WRK', 'date_final_statement': '30.09.2026 00:00:00'}}
 elif data['op'] == 'balances':
     result = {'balances': [{'acc': 'synthetic', 'currency': 'UAH', 'balanceOut': '10'}],
               'has_more': False, 'next_cursor': None}
@@ -40,7 +40,7 @@ class BridgeTests(unittest.TestCase):
         self.bridge = Bridge(self.helper)
 
     def test_isolated_process(self):
-        self.assertEqual(self.bridge.call("settings"), {"settings": {"phase": "WRK"}})
+        self.assertEqual(self.bridge.call("settings"), {"settings": {"phase": "WRK", "date_final_statement": "30.09.2026 00:00:00"}})
 
     def test_reject_inherited_token(self):
         with patch.dict(os.environ, {TOKEN_ENV: "test"}), self.assertRaises(RuntimeError):
@@ -64,7 +64,7 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(names, {"get_statement_settings", "get_accounts",
                         "get_balances", "get_transactions", "get_exchange_rates",
                         "get_exchange_rate_history", "review_fop_transactions",
-                        "calculate_fop_taxes_2026", "get_nbu_rate", "estimate_compensation_split"})
+                        "calculate_fop_taxes_2026", "get_nbu_rate", "estimate_compensation_split", "get_declaration_schema_2026", "prepare_fop_declaration_2026"})
                     self.assertTrue(all(t.annotations.readOnlyHint and
                                     not t.annotations.destructiveHint for t in tools))
                     result = await session.call_tool("get_statement_settings", {})
@@ -76,6 +76,10 @@ class BridgeTests(unittest.TestCase):
                     self.assertFalse(review.isError)
                     tax = await session.call_tool("calculate_fop_taxes_2026", {"effective_date": "2026-08-11", "period_end": "2026-09-30", "confirmed": []})
                     self.assertFalse(tax.isError)
+                    schema = await session.call_tool("get_declaration_schema_2026", {})
+                    self.assertFalse(schema.isError)
+                    draft = await session.call_tool("prepare_fop_declaration_2026", {"effective_date": "2026-08-11", "period": "nine_months", "confirmed": []})
+                    self.assertFalse(draft.isError)
                     bad = await session.call_tool("get_transactions", {
                         "start_date": "invalid", "end_date": "2026-09-30"})
                     self.assertTrue(bad.isError)
