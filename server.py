@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 from bank_client import request_spec, ClientError, TOKEN_ENV
 import tax_engine
 import declaration_engine
+from draft_store import DraftStore
 
 ROOT = Path(__file__).resolve().parent
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -64,7 +65,7 @@ class Bridge:
         raise RuntimeError("Read request failed. Check client setup, dates, bank permissions or API availability.")
 
 
-def build_server(bridge: Bridge):
+def build_server(bridge: Bridge, draft_root: Path = ROOT / "exports"):
     mcp = FastMCP("Privat24 Business Read Only", log_level="WARNING", debug=False)
 
     @mcp.tool(annotations=READ_ONLY)
@@ -191,6 +192,36 @@ def build_server(bridge: Bridge):
             ordinary_case_confirmed, first_submission_confirmed, previous_status, previous_evidence,
             previous_row12, previous_row23, registration_date, esv_months, max_pages)
 
+    store = DraftStore(draft_root)
+    local_write = ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                  idempotentHint=False, openWorldHint=False)
+    local_read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                 idempotentHint=True, openWorldHint=False)
+
+    @mcp.tool(annotations=local_write)
+    def save_declaration_draft(worksheet: dict) -> dict:
+        """Save a local private, non-submittable worksheet including incomplete previews.
+        No bank call. Pass the full result of prepare_fop_declaration_2026.
+        Returns a new draft ID; does not overwrite files.
+        """
+        return store.save(worksheet)
+
+    @mcp.tool(annotations=local_write)
+    def export_fop_declaration_xml(draft_id: str, template_set: str) -> dict:
+        """Create an unsigned local XML bundle from a completed closed-period worksheet.
+        Requires owner-installed official XSD, reviewed XML templates and field manifest
+        in exports/templates/<template_set>. Blocks incomplete or unbalanced worksheets.
+        No bank upload, signature or filing; XSD validation is not tax acceptance.
+        """
+        return store.export(draft_id, template_set)
+
+    @mcp.tool(annotations=local_read)
+    def validate_fop_declaration(bundle_id: str) -> dict:
+        """Revalidate local exported XML against local schemas, template and worksheet.
+        No bank call or tax filing; no XML contents are returned.
+        """
+        return store.validate(bundle_id)
+
     return mcp
 
 
@@ -199,8 +230,11 @@ def main():
         raise SystemExit("Start MCP without the bank token.")
     parser = argparse.ArgumentParser()
     parser.add_argument("--agent-token", required=True, type=Path)
+    parser.add_argument("--draft-dir", type=Path, default=ROOT / "exports")
     args = parser.parse_args()
-    build_server(Bridge(args.agent_token)).run(transport="stdio")
+    if not args.draft_dir.is_absolute():
+        parser.error("--draft-dir must be absolute")
+    build_server(Bridge(args.agent_token), args.draft_dir).run(transport="stdio")
 
 
 if __name__ == "__main__":

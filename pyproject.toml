@@ -1,13 +1,13 @@
 [project]
 name = "privat24-business-mcp-server"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local read-only Privat24 Business MCP adapter"
 requires-python = ">=3.12"
-dependencies = ["mcp==1.29.0"]
+dependencies = ["mcp==1.29.0", "lxml==6.1.1"]
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["server", "bank_client", "tax_engine", "declaration_engine"]
+py-modules = ["server", "bank_client", "tax_engine", "declaration_engine", "draft_store"]

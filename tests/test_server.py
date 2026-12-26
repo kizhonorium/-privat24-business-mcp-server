@@ -55,7 +55,7 @@ class BridgeTests(unittest.TestCase):
     def test_protocol(self):
         async def run():
             params = StdioServerParameters(command=sys.executable,
-                        args=[str(ROOT / "server.py"), "--agent-token", str(self.helper)])
+                        args=[str(ROOT / "server.py"), "--agent-token", str(self.helper), "--draft-dir", str(Path(self.tmp.name) / "exports")])
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
@@ -64,9 +64,11 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(names, {"get_statement_settings", "get_accounts",
                         "get_balances", "get_transactions", "get_exchange_rates",
                         "get_exchange_rate_history", "review_fop_transactions",
-                        "calculate_fop_taxes_2026", "get_nbu_rate", "estimate_compensation_split", "get_declaration_schema_2026", "prepare_fop_declaration_2026"})
-                    self.assertTrue(all(t.annotations.readOnlyHint and
-                                    not t.annotations.destructiveHint for t in tools))
+                        "calculate_fop_taxes_2026", "get_nbu_rate", "estimate_compensation_split", "get_declaration_schema_2026", "prepare_fop_declaration_2026", "save_declaration_draft",
+                        "export_fop_declaration_xml", "validate_fop_declaration"})
+                    self.assertTrue(all(not t.annotations.destructiveHint for t in tools))
+                    self.assertEqual({t.name for t in tools if not t.annotations.readOnlyHint},
+                                     {"save_declaration_draft", "export_fop_declaration_xml"})
                     result = await session.call_tool("get_statement_settings", {})
                     self.assertFalse(result.isError)
                     accounts = await session.call_tool("get_accounts", {"as_of_date": "2026-09-30"})
