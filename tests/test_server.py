@@ -63,7 +63,8 @@ class BridgeTests(unittest.TestCase):
                     names = {tool.name for tool in tools}
                     self.assertEqual(names, {"get_statement_settings", "get_accounts",
                         "get_balances", "get_transactions", "get_exchange_rates",
-                        "get_exchange_rate_history"})
+                        "get_exchange_rate_history", "review_fop_transactions",
+                        "calculate_fop_taxes_2026", "get_nbu_rate", "estimate_compensation_split"})
                     self.assertTrue(all(t.annotations.readOnlyHint and
                                     not t.annotations.destructiveHint for t in tools))
                     result = await session.call_tool("get_statement_settings", {})
@@ -71,6 +72,10 @@ class BridgeTests(unittest.TestCase):
                     accounts = await session.call_tool("get_accounts", {"as_of_date": "2026-09-30"})
                     self.assertFalse(accounts.isError)
                     self.assertNotIn("balanceOut", str(accounts.structuredContent))
+                    review = await session.call_tool("review_fop_transactions", {"effective_date": "2026-08-11", "period_end": "2026-09-30"})
+                    self.assertFalse(review.isError)
+                    tax = await session.call_tool("calculate_fop_taxes_2026", {"effective_date": "2026-08-11", "period_end": "2026-09-30", "confirmed": []})
+                    self.assertFalse(tax.isError)
                     bad = await session.call_tool("get_transactions", {
                         "start_date": "invalid", "end_date": "2026-09-30"})
                     self.assertTrue(bad.isError)
