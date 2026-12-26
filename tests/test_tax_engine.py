@@ -56,6 +56,47 @@ class TaxEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             t.calculate([a], START, END, [decision(a, "single_tax_payment")])
 
+    def test_mirror_pairs_across_pages_and_explicit_exclusion(self):
+        fields = {"DAT_OD": "05.09.2026", "SUM_E": "4200.00"}
+        debit = row("transfer", "D", AUT_MY_ACC="synthetic-account-a", **fields)
+        credit = row("transfer", "C", AUT_MY_ACC="synthetic-account-b", **fields)
+        incoming = row("income", AUT_MY_ACC="synthetic-account-a", **fields)
+        bridge = Mock()
+        bridge.call.side_effect = [
+            {"transactions": [incoming, debit], "has_more": True, "next_cursor": "next"},
+            {"transactions": [debit, credit], "has_more": False, "next_cursor": None},
+        ]
+        rows = t.collect_transactions(bridge, START, END)
+        self.assertEqual(len(rows), 3)
+        self.assertNotEqual(t.transaction_id(debit), t.transaction_id(credit))
+        review = t.review_register(rows)
+        self.assertEqual(review["mirror_candidate_pair_count"], 1)
+        self.assertEqual(review["entries"][1]["mirror_candidate_transaction_id"], t.transaction_id(credit))
+        result = t.calculate(rows, START, END, [decision(incoming)], coverage_confirmed=True,
+                             rate_lookup=lambda *_: Decimal("42"))
+        self.assertEqual(result["status"], "incomplete_estimate")
+        self.assertEqual(result["pending_review"][0]["reason"], "mirror_credit_requires_exclusion_review")
+        approved = [decision(incoming), decision(credit, "excluded")]
+        result = t.calculate(rows, START, END, approved, coverage_confirmed=True,
+                             rate_lookup=lambda *_: Decimal("42"))
+        self.assertEqual(result["confirmed_ordinary_income_uah"], "4200.00")
+        self.assertEqual(result["status"], "reviewed_estimate")
+        with self.assertRaises(ValueError):
+            t.calculate(rows, START, END, [decision(credit)])
+
+    def test_mirror_mismatch_stays_blocking(self):
+        fields = {"DAT_OD": "05.09.2026", "SUM_E": "4200.00"}
+        debit = row("transfer", "D", AUT_MY_ACC="synthetic-account-a", **fields)
+        credit = row("transfer", "C", AUT_MY_ACC="synthetic-account-b", **fields)
+        for change in ({"SUM": "101"}, {"SUM_E": "4201"}, {"DAT_OD": "06.09.2026"},
+                       {"CCY": "EUR"}, {"PR_PR": "p"}, {"FL_REAL": "i"},
+                       {"AUT_MY_ACC": "synthetic-account-a"}, {"TRANTYPE": "D"},
+                       {"AUT_MY_ACC": None}, {"SUM_E": None}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                t.reconcile([debit, {**credit, **change}])
+        with self.assertRaises(ValueError):
+            t.reconcile([debit, credit, {**credit, "AUT_MY_ACC": "synthetic-account-c"}])
+
     def test_rate_unavailable_or_wrong_gross(self):
         a = row()
         rate = Mock(side_effect=ValueError)

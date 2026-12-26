@@ -160,14 +160,20 @@ def prepare(bridge, effective_date: str, period: str, confirmed: list[dict],
     start, _ = tax.span(effective_date, end.isoformat())
     today = today or local_day()
     final = final_statement_day(bridge.call("settings").get("settings"))
-    cutoff = min(end, final, today)
+    # The bank's final-statement date is a readiness signal, not a query limit.
+    # A stale date must not hide later posted entries from a preliminary worksheet.
+    cutoff = min(end, today)
     if cutoff < start:
-        raise ValueError("No final bank statement covering the confirmed effective date.")
+        raise ValueError("Requested reporting period has not started.")
     blockers = []
     if today <= end:
         blockers.append("reporting_period_not_closed")
     if final < end:
         blockers.append("bank_final_statement_not_through_period_end")
+    if final < cutoff:
+        blockers.append("bank_final_statement_earlier_than_preview_range")
+    if final > today:
+        blockers.append("bank_final_statement_in_future")
     if not regime_confirmed:
         blockers.append("group3_effective_date_and_rate_not_confirmed")
     if not ordinary_case_confirmed:
@@ -214,6 +220,7 @@ def prepare(bridge, effective_date: str, period: str, confirmed: list[dict],
            "year": 2026, "period": label, "effective_date": effective_date,
            "period_end": end.isoformat(), "data_through": cutoff.isoformat(),
            "bank_final_statement": final.isoformat(), "blockers": blockers,
+           "data_through_note": "Requested statement range end, not proof of completeness or latest transaction date.",
            "rows": {k: {"label": ROWS[k], "uah": v} for k, v in values.items()},
            "appendix_1": appendix, "pending_review": result["pending_review"],
            "confirmed_bank_payments": result["confirmed_bank_payments"],

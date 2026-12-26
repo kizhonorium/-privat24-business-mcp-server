@@ -1,6 +1,6 @@
 [project]
 name = "privat24-business-mcp-server"
-version = "0.4.0"
+version = "0.4.1"
 description = "Local read-only Privat24 Business MCP adapter"
 requires-python = ">=3.12"
 dependencies = ["mcp==1.29.0", "lxml==6.1.1"]

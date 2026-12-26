@@ -75,7 +75,19 @@ class DeclarationTests(unittest.TestCase):
         self.assertIn("bank_final_statement_not_through_period_end", got["blockers"])
         self.assertIn("esv_unconfirmed_2026-12", got["blockers"])
         self.assertIsNone(got["rows"]["21"]["uah"])
-        self.assertEqual(got["data_through"], "2026-12-25")
+        self.assertEqual(got["data_through"], "2026-12-26")
+        self.assertIn("bank_final_statement_earlier_than_preview_range", got["blockers"])
+
+    def test_stale_final_date_does_not_truncate_preview(self):
+        rows, decisions = self.year_data()
+        b = bridge(rows, "13.04.2026 00:00:00")
+        got = d.prepare(b, confirmed=decisions, **{**BASE, "today": date(2026, 12, 26)})
+        self.assertEqual(got["status"], "INCOMPLETE_PREVIEW_DO_NOT_FILE")
+        self.assertEqual(got["bank_final_statement"], "2026-04-13")
+        self.assertEqual(got["data_through"], "2026-12-26")
+        self.assertIn("bank_final_statement_earlier_than_preview_range", got["blockers"])
+        self.assertEqual(got["rows"]["06"]["uah"], "30000.00")
+        self.assertEqual(b.call.call_args.kwargs["end_date"], "2026-12-26")
 
     def test_previous_missing_and_mismatch(self):
         rows, decisions = self.year_data()
